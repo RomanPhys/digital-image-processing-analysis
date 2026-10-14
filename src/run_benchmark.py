@@ -1,5 +1,5 @@
 """
-Reproducible benchmark: images x PSF x noise level x method -> PSNR / SSIM.
+Reproducible benchmark, PSNR / SSIM for every image x PSF x noise level x method.
 
     python src/run_benchmark.py                    # built-in scikit-image test images
     python src/run_benchmark.py --images data/original   # your own images (png/jpg/tif)
@@ -31,9 +31,7 @@ SEED = 42
 NOISE_LEVELS = (0.01, 0.05, 0.10)
 
 
-# --------------------------------------------------------------------------- #
-#  PSFs
-# --------------------------------------------------------------------------- #
+# PSFs
 def gaussian_psf(size: int = 15, s: float = 2.0) -> np.ndarray:
     ax = np.arange(size) - size // 2
     g = np.exp(-(ax[:, None] ** 2 + ax[None, :] ** 2) / (2 * s ** 2))
@@ -60,9 +58,7 @@ def defocus_psf(radius: int = 5) -> np.ndarray:
 PSFS = {"gaussian": gaussian_psf(), "motion": motion_psf(), "defocus": defocus_psf()}
 
 
-# --------------------------------------------------------------------------- #
-#  Images
-# --------------------------------------------------------------------------- #
+# images
 def load_images(folder: str | None) -> dict[str, np.ndarray]:
     if folder is None:
         imgs = {"camera": data.camera(), "moon": data.moon(),
@@ -78,9 +74,7 @@ def load_images(folder: str | None) -> dict[str, np.ndarray]:
     return {k: img_as_float(v).astype(float) for k, v in imgs.items()}
 
 
-# --------------------------------------------------------------------------- #
-#  Methods registry
-# --------------------------------------------------------------------------- #
+# methods
 K_GRID = (1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1)
 
 CLASSIC = ["Wiener, K=1e-2", "RL, 30 iter"]
@@ -95,8 +89,8 @@ def _timed(fn, *a, **kw):
 
 
 def run_methods(y: np.ndarray, psf: np.ndarray, x: np.ndarray) -> dict[str, tuple[np.ndarray, dict]]:
-    """x (ground truth) is used ONLY by the oracle baselines, which are upper bounds
-    for hand-tuned classical methods; the proposed methods are fully blind."""
+    """x (ground truth) is used only by the oracle baselines. They are an upper bound
+    for hand-tuned classical methods, the proposed methods never see x."""
     out = {"blurred (no restoration)": (y, {})}
     r, t = _timed(wiener_fixed, y, psf, K=1e-2)
     out["Wiener, K=1e-2"] = (r, {"time_s": t})
@@ -154,7 +148,7 @@ def main() -> None:
     df = pd.DataFrame(rows)
     df.to_csv(root / "results" / "metrics.csv", index=False)
 
-    # ---------------- summary ----------------
+    # summary
     summ = (df.groupby(["noise_sigma", "method"])[["psnr", "ssim"]].mean().round(3).reset_index())
     base = df[df.method == "blurred (no restoration)"].set_index(["image", "psf", "noise_sigma"])["psnr"]
     df["dpsnr_vs_blurred"] = df.apply(lambda r: r.psnr - base.loc[(r.image, r.psf, r.noise_sigma)], axis=1)
@@ -183,7 +177,7 @@ def main() -> None:
     (root / "results" / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
 
-    # ---------------- figures ----------------
+    # figures
     fig, ax = plt.subplots(figsize=(7, 4.5))
     for m, g in df.groupby("method"):
         s = g.groupby("noise_sigma")["psnr"].mean()

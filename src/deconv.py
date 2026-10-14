@@ -1,5 +1,5 @@
 """
-Deconvolution methods implemented from scratch (NumPy FFT only).
+Deconvolution methods written from scratch, only NumPy FFT is used.
 
 Forward model (circular boundary, so that convolution is diagonal in Fourier space):
     y = h * x + n,   n ~ N(0, sigma^2)
@@ -26,16 +26,14 @@ def estimate_sigma(y: np.ndarray) -> float:
     Immerkaer (1996) fast noise estimator. The mask M is the difference of two discrete
     Laplacians, so it annihilates locally-quadratic image content and passes white noise
     with ||M||^2 = 36:  sigma = sqrt(pi/2) / (6 (W-2)(H-2)) * sum |y * M|.
-    Works especially well on blurred images, where true high-frequency content is suppressed.
+    Works well on blurred images because their real high-frequency content is already suppressed.
     """
     M = np.array([[1, -2, 1], [-2, 4, -2], [1, -2, 1]], dtype=float)
     h, w = y.shape
     return float(np.sqrt(np.pi / 2) * np.abs(convolve2d(y, M, mode="valid")).sum() / (6 * (w - 2) * (h - 2)))
 
 
-# --------------------------------------------------------------------------- #
-#  Linear operators H and H^T via FFT
-# --------------------------------------------------------------------------- #
+# linear operators H and H^T via FFT
 def psf_to_otf(psf: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
     """Pad PSF to image size and roll its centre to (0, 0) -> optical transfer function."""
     pad = np.zeros(shape, dtype=float)
@@ -59,9 +57,7 @@ def degrade(x: np.ndarray, psf: np.ndarray, sigma: float, rng: np.random.Generat
     return conv(x, otf) + sigma * rng.standard_normal(x.shape)
 
 
-# --------------------------------------------------------------------------- #
-#  Wiener filters
-# --------------------------------------------------------------------------- #
+# Wiener filters
 def wiener_fixed(y: np.ndarray, psf: np.ndarray, K: float = 1e-2) -> np.ndarray:
     """X = conj(H) Y / (|H|^2 + K).  K plays the role of noise-to-signal power ratio."""
     H = psf_to_otf(psf, y.shape)
@@ -108,7 +104,7 @@ def wiener_powerlaw(y: np.ndarray, psf: np.ndarray, sigma: float | None = None) 
     """
     MMSE (true Wiener) filter:  W = conj(H) S_x / (|H|^2 S_x + S_n),
     with S_n = N sigma^2 (white noise, unnormalised FFT) and S_x = A |f|^-beta.
-    sigma is estimated from y if not given (wavelet MAD estimator).
+    If sigma is not given, it is estimated from y (Immerkaer estimator).
     """
     if sigma is None:
         sigma = float(estimate_sigma(y))
@@ -124,9 +120,7 @@ def wiener_powerlaw(y: np.ndarray, psf: np.ndarray, sigma: float | None = None) 
     return np.real(np.fft.ifft2(W * Y)) + y.mean()
 
 
-# --------------------------------------------------------------------------- #
-#  Richardson-Lucy family
-# --------------------------------------------------------------------------- #
+# Richardson-Lucy family
 def _rl_step(u: np.ndarray, y_pos: np.ndarray, otf: np.ndarray) -> np.ndarray:
     """
     One EM step for the Poisson likelihood:

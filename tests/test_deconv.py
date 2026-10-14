@@ -1,4 +1,4 @@
-"""Sanity checks of the mathematical properties the methods rely on.  Run: pytest -q"""
+"""Checks of the math properties the methods rely on. Run with pytest -q"""
 import sys
 from pathlib import Path
 
