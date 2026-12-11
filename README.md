@@ -1,69 +1,40 @@
-# Image deconvolution: Wiener & Richardson-Lucy with blind regularisation
+# Image deconvolution: Wiener & Richardson-Lucy with blind regularization
 
-Восстановление изображений по модели `y = h * x + n` (размытие плюс гауссов шум). Все методы написаны
-с нуля на NumPy и FFT, scikit-image нужен только для тестовых картинок и метрик.
+[Русская версия](README.ru.md)
 
-## Результаты
+Image restoration under `y = h * x + n` (known blur kernel plus additive Gaussian noise). All algorithms in [src/deconv.py](src/deconv.py) are written from scratch with NumPy and FFTs; `scikit-image` is only used for test images and PSNR/SSIM.
 
-36 случаев: 4 изображения, 3 PSF (gaussian, motion, defocus) и 3 уровня шума σ ∈ {0.01, 0.05, 0.1}.
-В таблице средние PSNR / SSIM.
+Instead of tuning regularization constants by hand, I tested two ways to estimate them directly from the degraded image:
+- **Wiener + power-law spectral prior.** Classical Wiener uses a flat constant `K`, even though natural image spectra fall off roughly as `A / |f|^beta` (beta ~ 2). Estimating `A`, `beta`, and noise `sigma` (Immerkaer) from the observation gives a frequency-dependent filter without seeing the ground truth.
+- **Richardson-Lucy + TV + discrepancy stopping.** RL is semi-convergent (it starts fitting noise if run too long). Stopping at the first iteration where `||Hu - y||^2 <= N * sigma^2` (Morozov's discrepancy principle) picks the iteration count automatically, and adding total variation suppresses ringing while keeping edges sharp.
 
-| метод | σ=0.01 PSNR / SSIM | σ=0.05 | σ=0.1 |
+## Benchmark
+
+36 cases total: 4 images x 3 PSFs (gaussian, motion, defocus) x 3 noise levels. Cells show mean PSNR (dB) / mean SSIM ([results/metrics.csv](results/metrics.csv), [results/summary.md](results/summary.md)):
+
+| Method | sigma = 0.01 | sigma = 0.05 | sigma = 0.10 |
 |---|---|---|---|
-| размытое (без восстановления) | 25.90 / 0.69 | 22.39 / 0.32 | 18.80 / 0.16 |
-| Wiener, K подобран по истинному изображению (oracle) | 27.56 / 0.66 | 23.04 / 0.45 | 20.82 / 0.33 |
-| RL, число итераций подобрано по истинному изображению (oracle) | 28.89 / 0.75 | 26.45 / 0.64 | 25.17 / 0.57 |
-| Wiener + степенной спектральный prior (слепой) | 29.33 / 0.76 | **26.93 / 0.68** | **25.89 / 0.65** |
-| RL + TV + останов по невязке (слепой) | **29.33 / 0.81** | 26.40 / 0.69 | 25.15 / 0.60 |
+| Blurred input | 25.90 / 0.69 | 22.39 / 0.32 | 18.80 / 0.16 |
+| Wiener, oracle K | 27.56 / 0.66 | 23.04 / 0.45 | 20.82 / 0.33 |
+| Richardson-Lucy, oracle iterations | 28.89 / 0.75 | 26.45 / 0.64 | 25.17 / 0.57 |
+| Wiener + power-law prior (blind) | 29.33 / 0.76 | **26.93 / 0.68** | **25.89 / 0.65** |
+| RL + TV + discrepancy stopping (blind) | **29.33 / 0.81** | 26.40 / 0.69 | 25.15 / 0.60 |
 
-* Лучшая из моих модификаций не видит истинное изображение и всё равно обходит классические методы
-  с oracle-подбором гиперпараметров в 33 случаях из 36, в среднем на +0.65 dB PSNR.
-* Против классических методов с параметрами по умолчанию выигрыш в среднем +5.2 dB, 36 из 36.
+Taking the better of the two blind methods per case beats oracle-tuned classical baselines on PSNR in 33/36 cases (+0.65 dB on average), though note that picks the winner retrospectively. Against default parameters, the blind methods win 36/36 (+5.2 dB on average).
 
-Полная таблица лежит в `results/metrics.csv`, сводка в `results/summary.md`.
+![Motion blur restoration example](figures/example_motion_sigma005.png)
 
-![example](figures/example_motion_sigma005.png)
+## Limitations
 
-## Что сделано и почему это работает
+Non-blind deconvolution only (PSF is assumed known), periodic boundary conditions, and additive Gaussian noise.
 
-### Wiener со степенным prior
-
-В классическом фильтре `conj(H) / (|H|² + K)` константа `K` это отношение шум/сигнал, и она считается
-одинаковой на всех частотах. Но спектр естественных изображений спадает примерно как `A/|f|^β` (β≈2),
-так что на высоких частотах сигнал тонет в шуме гораздо сильнее, чем на низких. Поэтому я беру фильтр
-`W = conj(H)·S_x / (|H|²·S_x + Nσ²)` с `S_x = A|f|^-β`. Это MMSE-оценка, а `A`, `β` и `σ` оцениваются
-по самому наблюдению (радиальное усреднение спектра и оценщик шума Immerkær).
-
-### RL с остановом по принципу невязки Морозова
-
-RL это EM-алгоритм для пуассоновского правдоподобия, и он полуконвергентен. Ошибка сначала падает,
-а потом алгоритм начинает подгоняться под шум. Останавливаюсь на первой итерации, где
-`‖Hu - y‖² ≤ Nσ²`, то есть когда модель описывает данные ровно до уровня шума. Число итераций
-подбирается само, медиана около 30 при σ=0.01, 4 при σ=0.05 и 2 при σ=0.1.
-
-### RL + TV
-
-Добавляет в функционал полную вариацию. Она подавляет звон и шум, но сохраняет края.
-
-## Запуск
+## Setup and run
 
 ```bash
 pip install -r requirements.txt
-python src/run_benchmark.py                        # встроенные тестовые изображения
-python src/run_benchmark.py --images data/original # свои изображения (например, SIPI)
-pytest -q                                          # проверки: сопряжённость H/Hᵀ, сохранение потока в RL и др.
+python src/run_benchmark.py                        # built-in test images
+python src/run_benchmark.py --images data/original # custom folder
+pytest -q
 ```
 
-## Структура
-
-```
-src/deconv.py          методы восстановления и оценка шума
-src/run_benchmark.py   эксперимент, метрики, графики
-tests/                 проверки математических свойств
-results/, figures/     результаты (воспроизводимы, seed=42)
-```
-
-## Ограничения
-
-PSF считается известной (неслепая деконволюция), граничные условия периодические, шум аддитивный
-гауссов. Следующий шаг это оценка PSF и сравнение с нейросетевыми методами.
+Derivations and implementation notes are in the [Russian README](README.ru.md).
